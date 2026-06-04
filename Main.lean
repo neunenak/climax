@@ -4,6 +4,8 @@ def cliArgs: ArgParser :=
   let argParser := ArgParser.new "climax-example"
   arguments argParser
     | "-f" "--food" "Enter the name of a foodstuff"
+    | "--some-complex-arg" "This sets something complex"
+
 
 def main (args: List String): IO Unit := do
 

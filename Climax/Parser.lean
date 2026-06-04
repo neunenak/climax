@@ -67,14 +67,16 @@ def helpString (parser: ArgParser): String := Id.run do
 -- return the MatchedItem and the number of following tokens consumed as values.
 private def resolveArg (argDef: Argument) (shortName: Option Char) (rest: List String) :
     Except ParseError (MatchedItem × Nat) :=
+  let source := if shortName.isSome then ValueSource.CommandLineShort else ValueSource.CommandLineLong
   if argDef.numArguments == 0 then
-    pure ({ name := argDef.name, shortName := shortName, action := argDef.action }, 0)
+    pure ({ name := argDef.name, shortName := shortName, action := argDef.action, valueSource := source }, 0)
   else
     let values := rest.take argDef.numArguments
     if values.length < argDef.numArguments then
       .error (.tooFewValues argDef values.length)
     else
-      pure ({ name := argDef.name, shortName := shortName, value := values, action := argDef.action }, argDef.numArguments)
+      let item: MatchedItem := { name := argDef.name, shortName := shortName, value := values, action := argDef.action, valueSource := source }
+      pure (item , argDef.numArguments)
 
 private def matchLong (longMap: Std.HashMap String Argument) (token: String) (rest: List String) :
     Except ParseError (MatchedItem × Nat) :=
@@ -131,7 +133,7 @@ def getMatches (parser: ArgParser) (cliArgs: List String): Except ParseError Arg
     if wasSeen argDef.name then pure acc
     else match argDef.default with
       | some v =>
-          let item : MatchedItem := { name := argDef.name, value := [v], action := argDef.action }
+          let item : MatchedItem := { name := argDef.name, value := [v], action := argDef.action, valueSource := ValueSource.Default }
           pure (acc ++ [item])
       | none =>
           if argDef.required then throw (.missingRequired argDef.name)

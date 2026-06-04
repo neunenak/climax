@@ -1,8 +1,14 @@
 import Climax.Argument
 
+inductive ValueSource where
+  | CommandLineLong
+  | CommandLineShort
+  | Default
+
 structure MatchedItem where
   name: String
   shortName: Option Char := none
+  valueSource: ValueSource
   value: List String := []
   action: Action
 

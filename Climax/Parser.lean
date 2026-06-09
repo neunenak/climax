@@ -15,7 +15,7 @@ def ParseError.message : ParseError → String
   | .unknownArgument s => s!"unknown argument: {s}"
   | .missingRequired name => s!"missing required argument: --{name}"
   | .tooFewValues arg got =>
-      s!"--{arg.name} requires {arg.numArguments} value(s) but got {got}"
+      s!"--{arg.long} requires {arg.numArguments} value(s) but got {got}"
 
 instance : ToString ParseError := ⟨ParseError.message⟩
 
@@ -36,12 +36,13 @@ def blank (name: String): ArgParser := {
 -- Creates a new argument parser with default options
 def new (name: String): ArgParser :=
   let helpArg : Argument := {
-    name        := "help"
-    shortName   := some 'h'
-    description := "Show this help message"
-    required    := false
+    identifier   := "help"
+    long         := "help"
+    short        := some 'h'
+    description  := "Show this help message"
+    required     := false
     numArguments := 0
-    action      := Action.ShowHelp
+    action       := Action.ShowHelp
   }
   { programName := name
     description := none
@@ -59,7 +60,7 @@ def helpString (parser: ArgParser): String := Id.run do
     | none, some desc      => s := s ++ desc ++ "\n"
     | none, none           => ()
   s := s.append (open Colorized in Colorized.color Color.Cyan "Options:\n")
-  for arg in parser.arguments.mergeSort (fun a b => decide (a.name < b.name)) do
+  for arg in parser.arguments.mergeSort (fun a b => decide (a.long < b.long)) do
     s := s.append s!"{spaceTab}{arg.optionString}\n"
   return s
 
@@ -69,13 +70,13 @@ private def resolveArg (argDef: Argument) (shortName: Option Char) (rest: List S
     Except ParseError (MatchedItem × Nat) :=
   let source := if shortName.isSome then ValueSource.CommandLineShort else ValueSource.CommandLineLong
   if argDef.numArguments == 0 then
-    pure ({ name := argDef.name, shortName := shortName, action := argDef.action, valueSource := source }, 0)
+    pure ({ name := argDef.identifier, shortName := shortName, action := argDef.action, valueSource := source }, 0)
   else
     let values := rest.take argDef.numArguments
     if values.length < argDef.numArguments then
       .error (.tooFewValues argDef values.length)
     else
-      let item: MatchedItem := { name := argDef.name, shortName := shortName, value := values, action := argDef.action, valueSource := source }
+      let item: MatchedItem := { name := argDef.identifier, shortName := shortName, value := values, action := argDef.action, valueSource := source }
       pure (item , argDef.numArguments)
 
 private def matchLong (longMap: Std.HashMap String Argument) (token: String) (rest: List String) :
@@ -118,10 +119,10 @@ private def parseLoop
 def getMatches (parser: ArgParser) (cliArgs: List String): Except ParseError ArgMatches := do
 
   let longMap : Std.HashMap String Argument :=
-    parser.arguments.foldl (fun m a => m.insert a.name a) (Std.HashMap.emptyWithCapacity)
+    parser.arguments.foldl (fun m a => m.insert a.long a) (Std.HashMap.emptyWithCapacity)
   let shortMap : Std.HashMap Char Argument :=
     parser.arguments.foldl (fun m a =>
-      match a.shortName with
+      match a.short with
       | some c => m.insert c a
       | none   => m) (Std.HashMap.emptyWithCapacity)
 
@@ -130,13 +131,13 @@ def getMatches (parser: ArgParser) (cliArgs: List String): Except ParseError Arg
   let wasSeen (name: String): Bool := items.any fun item => item.name == name
 
   let allItems ← parser.arguments.foldlM (fun (acc: List MatchedItem) (argDef: Argument) =>
-    if wasSeen argDef.name then pure acc
+    if wasSeen argDef.identifier then pure acc
     else match argDef.default with
       | some v =>
-          let item : MatchedItem := { name := argDef.name, value := [v], action := argDef.action, valueSource := ValueSource.Default }
+          let item : MatchedItem := { name := argDef.identifier, value := [v], action := argDef.action, valueSource := ValueSource.Default }
           pure (acc ++ [item])
       | none =>
-          if argDef.required then throw (.missingRequired argDef.name)
+          if argDef.required then throw (.missingRequired argDef.long)
           else pure acc) items
   return { items := allItems }
 

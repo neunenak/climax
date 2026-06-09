@@ -27,8 +27,9 @@ private def mkArgumentTerm (shortCharOpt : Option Char) (longName descStr : Stri
   let (numArgsTerm, actionTerm) ← match shortCharOpt with
     | some _ => do pure (← `(1), ← `(Action.Set))
     | none   => do pure (← `(0), ← `(Action.SetTrue))
-  `({ name         := $nameLit
-      shortName    := $shortNameTerm
+  `({ identifier   := $nameLit
+      long         := $nameLit
+      short        := $shortNameTerm
       description  := $descLit
       required     := false
       numArguments := $numArgsTerm

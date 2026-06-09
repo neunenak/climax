@@ -10,8 +10,9 @@ inductive Action where
   | ShowHelp
 
 structure Argument where
-  name: String
-  shortName: Option Char
+  identifier: String
+  long: String
+  short: Option Char
   description: String
   required: Bool
   numArguments: Nat
@@ -22,8 +23,9 @@ namespace Argument
 
 
 def flag (name: String) (description: String): Argument := {
-  name := name
-  shortName := none
+  identifier := name
+  long := name
+  short := none
   description := description
   required := false
   numArguments := 0
@@ -32,12 +34,12 @@ def flag (name: String) (description: String): Argument := {
 
 def optionString (self: Argument): String := Id.run do
   let mut line := ""
-  if let some shortName := self.shortName then
+  if let some shortName := self.short then
     line := line.append s!"-{shortName}, "
   else
     line := line.append spaceTab
 
-  line := line.append s!"--{self.name}"
+  line := line.append s!"--{self.long}"
   line := line.append spaceTab
 
   line := line.append "  "

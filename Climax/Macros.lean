@@ -79,7 +79,9 @@ private inductive Mods where
   | Optional
 
 private def processMods (mods : Array (Lean.TSyntax `argModifier)) :
-    Lean.MacroM (Array Mods) :=
+    Lean.MacroM (Array Mods) := do
+  if mods.size > 1 then
+    Lean.Macro.throwError s!"at most one modifier is allowed per argument, got {mods.size}"
   mods.mapM fun mod => match mod with
     | `(argModifier| ! $name:ident) =>
         match name.getId.toString with

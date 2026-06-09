@@ -58,8 +58,12 @@ macro "argument" long:str desc:str : term => do
   let longName ← parseLongFlag longStr
   mkArgumentTerm none longName descStr
 
--- Using ident rather than string atoms for !required and !default avoids
--- registering those words as Lean keywords, which would break local variables.
+/- argModifier syntax
+!required - marks arg as required
+!optional - marks arg as explicitly optional (default behavior)
+!! - shorthand for `!required`
+!default=<value> - provides a default value
+-/
 declare_syntax_cat argModifier
 syntax "!" ident         : argModifier  -- !required
 syntax "!!"              : argModifier  -- shorthand for !required
@@ -69,23 +73,31 @@ declare_syntax_cat argEntry
 syntax "|" str str argModifier* str : argEntry  -- | "-x" "--long-name" mods* "description"
 syntax "|" str argModifier* str     : argEntry  -- | "--long-name" mods* "description"
 
+private inductive Mods where
+  | Default (s: String)
+  | Required
+  | Optional
+
 private def processMods (mods : Array (Lean.TSyntax `argModifier)) :
-    Lean.MacroM (Bool × Option String) := do
-  let mut isRequired := false
-  let mut defaultVal : Option String := none
-  for mod in mods do
-    match mod with
+    Lean.MacroM (Array Mods) :=
+  mods.mapM fun mod => match mod with
     | `(argModifier| ! $name:ident) =>
         match name.getId.toString with
-        | "required" => isRequired := true
+        | "required" => pure Mods.Required
+        | "optional" => pure Mods.Optional
         | other      => Lean.Macro.throwError s!"unknown modifier: !{other}"
-    | `(argModifier| !!) => isRequired := true
+    | `(argModifier| !!) => pure Mods.Required
     | `(argModifier| ! $name:ident = $v) =>
         match name.getId.toString with
-        | "default" => defaultVal := v.raw.isStrLit?
+        | "default" => pure (Mods.Default (v.raw.isStrLit?.getD ""))
         | other     => Lean.Macro.throwError s!"unknown modifier: !{other}=\"...\""
     | _ => Lean.Macro.throwError "unexpected argument modifier"
-  return (isRequired, defaultVal)
+
+private def interpretMods (mods : Array Mods) : Bool × Option String :=
+  mods.foldl (fun (isReq, defVal) mod => match mod with
+    | .Required   => (true,  defVal)
+    | .Optional   => (false, defVal)
+    | .Default s  => (isReq, some s)) (false, none)
 
 /-- Add several arguments to a parser in a compact block.
 
@@ -103,13 +115,13 @@ macro "arguments" parser:term entries:argEntry* : term => do
           let descStr  := desc.raw.isStrLit?  |>.getD ""
           let shortChar ← parseShortFlag shortStr
           let longName  ← parseLongFlag longStr
-          let (isRequired, defaultVal) ← processMods mods
+          let (isRequired, defaultVal) := interpretMods (← processMods mods)
           mkArgumentTerm (some shortChar) longName descStr isRequired defaultVal
       | `(argEntry| | $long:str $mods:argModifier* $desc:str) => do
           let longStr := long.raw.isStrLit? |>.getD ""
           let descStr := desc.raw.isStrLit? |>.getD ""
           let longName ← parseLongFlag longStr
-          let (isRequired, defaultVal) ← processMods mods
+          let (isRequired, defaultVal) := interpretMods (← processMods mods)
           mkArgumentTerm none longName descStr isRequired defaultVal
       | _ => Lean.Macro.throwError "unexpected argument entry"
     `(ArgParser.addArgument $acc $argTerm)) init

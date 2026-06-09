@@ -42,7 +42,7 @@ private def mkArgumentTerm
       : Argument })
 
 
--- `argument "-x" "--full-arg" "description"`
+-- `argument "-x" "--full-arg" "description"` (standalone macro, still uses strings)
 macro "argument" short:str long:str desc:str : term => do
   let shortStr := short.raw.isStrLit? |>.getD ""
   let longStr  := long.raw.isStrLit?  |>.getD ""
@@ -51,7 +51,7 @@ macro "argument" short:str long:str desc:str : term => do
   let longName  ← parseLongFlag longStr
   mkArgumentTerm (some shortName) longName descStr
 
--- `argument "--full-arg" "description"`
+-- `argument "--full-arg" "description"` (standalone macro, still uses strings)
 macro "argument" long:str desc:str : term => do
   let longStr := long.raw.isStrLit? |>.getD ""
   let descStr := desc.raw.isStrLit? |>.getD ""
@@ -65,13 +65,22 @@ macro "argument" long:str desc:str : term => do
 !default=<value> - provides a default value
 -/
 declare_syntax_cat argModifier
-syntax "!" ident         : argModifier  -- !required
+syntax "!" ident         : argModifier  -- !required / !optional
 syntax "!!"              : argModifier  -- shorthand for !required
 syntax "!" ident "=" str : argModifier  -- !default="value"
 
+-- Long flag: "--foo" string literal or bare identifier `foo` (-- prepended automatically)
+declare_syntax_cat longArg
+syntax str   : longArg
+syntax ident : longArg
+
+-- Short flag: -x (dash + single-char identifier)
+declare_syntax_cat shortArg
+syntax "-" ident : shortArg
+
+-- Single argEntry rule: optional short flag, then long flag
 declare_syntax_cat argEntry
-syntax "|" str str argModifier* str : argEntry  -- | "-x" "--long-name" mods* "description"
-syntax "|" str argModifier* str     : argEntry  -- | "--long-name" mods* "description"
+syntax "|" (shortArg)? longArg argModifier* str : argEntry
 
 private inductive Mods where
   | Default (s: String)
@@ -101,29 +110,40 @@ private def interpretMods (mods : Array Mods) : Bool × Option String :=
     | .Optional   => (false, defVal)
     | .Default s  => (isReq, some s)) (false, none)
 
+private def extractLongName (long : Lean.TSyntax `longArg) : Lean.MacroM String :=
+  match long with
+  | `(longArg| $s:str)   => parseLongFlag (s.raw.isStrLit?.getD "")
+  | `(longArg| $id:ident) => pure id.getId.toString
+  | _ => Lean.Macro.throwError "expected long flag name (\"--foo\" or identifier)"
+
 /-- Add several arguments to a parser in a compact block.
 
     arguments myParser
-      | "-c" "--chutney" "Generate some chutney"
-      | "-b" "--bananas" !! "Go absolutely bananas"
-      | "--arch"         !default="x86_64" "Architecture" -/
+      | "--chutney" "Generate some chutney"
+      | -b "--bananas" !! "Go absolutely bananas"
+      | -a arch !default="x86_64" "Architecture" -/
 macro "arguments" parser:term entries:argEntry* : term => do
   let init ← `($parser)
+  -- argEntry raw structure: [ "|", ("-" ident)?, longArg, argModifier*, str ]
   entries.foldlM (fun acc entry => do
-    let argTerm ← match entry with
-      | `(argEntry| | $short:str $long:str $mods:argModifier* $desc:str) => do
-          let shortStr := short.raw.isStrLit? |>.getD ""
-          let longStr  := long.raw.isStrLit?  |>.getD ""
-          let descStr  := desc.raw.isStrLit?  |>.getD ""
-          let shortChar ← parseShortFlag shortStr
-          let longName  ← parseLongFlag longStr
-          let (isRequired, defaultVal) := interpretMods (← processMods mods)
-          mkArgumentTerm (some shortChar) longName descStr isRequired defaultVal
-      | `(argEntry| | $long:str $mods:argModifier* $desc:str) => do
-          let longStr := long.raw.isStrLit? |>.getD ""
-          let descStr := desc.raw.isStrLit? |>.getD ""
-          let longName ← parseLongFlag longStr
-          let (isRequired, defaultVal) := interpretMods (← processMods mods)
-          mkArgumentTerm none longName descStr isRequired defaultVal
-      | _ => Lean.Macro.throwError "unexpected argument entry"
+    let eArgs := entry.raw.getArgs
+    let shortCharOpt : Option Char ←
+      -- eArgs[1] is (shortArg)?: null#[shortArg_node] when present, missing when absent.
+      -- getOptional? unwraps the single-child null to give the shortArg node.
+      match eArgs[1]!.getOptional? with
+      | none => pure none
+      | some node =>
+          match (⟨node⟩ : Lean.TSyntax `shortArg) with
+          | `(shortArg| - $id:ident) =>
+              let name := id.getId.toString
+              if name.length != 1 then
+                Lean.Macro.throwError s!"short flag must be a single character, got \"{name}\""
+              else
+                pure (some name.front)
+          | _ => Lean.Macro.throwError "malformed short flag"
+    let longName ← extractLongName ⟨eArgs[2]!⟩
+    let mods : Array (Lean.TSyntax `argModifier) := eArgs[3]!.getArgs.map (⟨·⟩)
+    let descStr := eArgs[4]!.isStrLit?.getD ""
+    let (isRequired, defaultVal) := interpretMods (← processMods mods)
+    let argTerm ← mkArgumentTerm shortCharOpt longName descStr isRequired defaultVal
     `(ArgParser.addArgument $acc $argTerm)) init

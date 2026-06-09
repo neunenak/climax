@@ -6,8 +6,8 @@ import Test.Macros
 
 
 def basicParser := arguments (ArgParser.new "greet")
-  | "-n" "--name"    "Name to greet"
-  |      "--verbose" "Enable verbose output"
+  | -n "--name"  "Name to greet"
+  |     "--verbose" "Enable verbose output"
 
 def basicParserExpectedHelp :=
   "greet\n" ++

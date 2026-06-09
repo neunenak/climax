@@ -14,25 +14,30 @@ private def parseShortFlag (shortStr: String): Lean.MacroM Char := do
       s!"argument: short flag must be a single character like \"-x\", got \"{shortStr}\""
   return shortStr.toList[1]!
 
-private def mkArgumentTerm (shortCharOpt : Option Char) (longName descStr : String) :
+private def mkArgumentTerm
+    (shortCharOpt : Option Char) (longName descStr : String)
+    (required : Bool := false) (defaultVal : Option String := none) :
     Lean.MacroM (Lean.TSyntax `term) := do
-  let nameLit := Lean.Syntax.mkStrLit longName
-  let descLit := Lean.Syntax.mkStrLit descStr
-  let shortNameTerm ← match shortCharOpt with
+  let nameLit  := Lean.Syntax.mkStrLit longName
+  let descLit  := Lean.Syntax.mkStrLit descStr
+  let shortTerm ← match shortCharOpt with
     | none   => `(none)
-    | some c =>
-        let charLit := Lean.Syntax.mkCharLit c
-        `(some $charLit)
+    | some c => let charLit := Lean.Syntax.mkCharLit c; `(some $charLit)
   -- Arguments with a short form take one value; long-only arguments are boolean flags.
   let (numArgsTerm, actionTerm) ← match shortCharOpt with
     | some _ => do pure (← `(1), ← `(Action.Set))
     | none   => do pure (← `(0), ← `(Action.SetTrue))
+  let requiredTerm ← if required then `(true) else `(false)
+  let defaultTerm ← match defaultVal with
+    | none   => `(none)
+    | some v => let lit := Lean.Syntax.mkStrLit v; `(some $lit)
   `({ identifier   := $nameLit
       long         := $nameLit
-      short        := $shortNameTerm
+      short        := $shortTerm
       description  := $descLit
-      required     := false
+      required     := $requiredTerm
       numArguments := $numArgsTerm
+      default      := $defaultTerm
       action       := $actionTerm
       : Argument })
 
@@ -42,36 +47,69 @@ macro "argument" short:str long:str desc:str : term => do
   let shortStr := short.raw.isStrLit? |>.getD ""
   let longStr  := long.raw.isStrLit?  |>.getD ""
   let descStr  := desc.raw.isStrLit?  |>.getD ""
-
-  let shortName <- parseShortFlag shortStr
-  let longName ← parseLongFlag longStr
-
+  let shortName ← parseShortFlag shortStr
+  let longName  ← parseLongFlag longStr
   mkArgumentTerm (some shortName) longName descStr
 
 -- `argument "--full-arg" "description"`
 macro "argument" long:str desc:str : term => do
   let longStr := long.raw.isStrLit? |>.getD ""
   let descStr := desc.raw.isStrLit? |>.getD ""
-
   let longName ← parseLongFlag longStr
-
   mkArgumentTerm none longName descStr
 
+-- Using ident rather than string atoms for !required and !default avoids
+-- registering those words as Lean keywords, which would break local variables.
+declare_syntax_cat argModifier
+syntax "!" ident         : argModifier  -- !required
+syntax "!!"              : argModifier  -- shorthand for !required
+syntax "!" ident "=" str : argModifier  -- !default="value"
+
 declare_syntax_cat argEntry
-syntax "|" str str str : argEntry  -- | "-x" "--long-name" "description"
-syntax "|" str str     : argEntry  -- | "--long-name" "description"
+syntax "|" str str argModifier* str : argEntry  -- | "-x" "--long-name" mods* "description"
+syntax "|" str argModifier* str     : argEntry  -- | "--long-name" mods* "description"
+
+private def processMods (mods : Array (Lean.TSyntax `argModifier)) :
+    Lean.MacroM (Bool × Option String) := do
+  let mut isRequired := false
+  let mut defaultVal : Option String := none
+  for mod in mods do
+    match mod with
+    | `(argModifier| ! $name:ident) =>
+        match name.getId.toString with
+        | "required" => isRequired := true
+        | other      => Lean.Macro.throwError s!"unknown modifier: !{other}"
+    | `(argModifier| !!) => isRequired := true
+    | `(argModifier| ! $name:ident = $v) =>
+        match name.getId.toString with
+        | "default" => defaultVal := v.raw.isStrLit?
+        | other     => Lean.Macro.throwError s!"unknown modifier: !{other}=\"...\""
+    | _ => Lean.Macro.throwError "unexpected argument modifier"
+  return (isRequired, defaultVal)
 
 /-- Add several arguments to a parser in a compact block.
 
     arguments myParser
       | "-c" "--chutney" "Generate some chutney"
-      | "-b" "--bananas" "Go absolutely bananas"
-      | "--arch"         "Architecture" -/
+      | "-b" "--bananas" !! "Go absolutely bananas"
+      | "--arch"         !default="x86_64" "Architecture" -/
 macro "arguments" parser:term entries:argEntry* : term => do
   let init ← `($parser)
   entries.foldlM (fun acc entry => do
     let argTerm ← match entry with
-      | `(argEntry| | $short $long $desc) => `(argument $short $long $desc)
-      | `(argEntry| | $long $desc)        => `(argument $long $desc)
+      | `(argEntry| | $short:str $long:str $mods:argModifier* $desc:str) => do
+          let shortStr := short.raw.isStrLit? |>.getD ""
+          let longStr  := long.raw.isStrLit?  |>.getD ""
+          let descStr  := desc.raw.isStrLit?  |>.getD ""
+          let shortChar ← parseShortFlag shortStr
+          let longName  ← parseLongFlag longStr
+          let (isRequired, defaultVal) ← processMods mods
+          mkArgumentTerm (some shortChar) longName descStr isRequired defaultVal
+      | `(argEntry| | $long:str $mods:argModifier* $desc:str) => do
+          let longStr := long.raw.isStrLit? |>.getD ""
+          let descStr := desc.raw.isStrLit? |>.getD ""
+          let longName ← parseLongFlag longStr
+          let (isRequired, defaultVal) ← processMods mods
+          mkArgumentTerm none longName descStr isRequired defaultVal
       | _ => Lean.Macro.throwError "unexpected argument entry"
     `(ArgParser.addArgument $acc $argTerm)) init

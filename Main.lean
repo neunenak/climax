@@ -5,7 +5,7 @@ def cliArgs: ArgParser :=
   arguments argParser
     | -f "--food" "Enter the name of a foodstuff"
     | "--some-complex-arg" "This sets something complex"
-    | "--has-default" "This arg has a default value"
+    | "--has-default" !default="garbonzo" "This arg has a default value"
 
 
 def main (args: List String): IO Unit := do

@@ -25,8 +25,7 @@ instance : ToString MatchedItem where
     let mut s := ""
 
     s := s ++ s!"Match: {item.name}" ++ "\n"
-    s := s ++ s!"{tb}source: {item.valueSource}" ++ "\n"
-    s := s ++ s!"{tb}value: {item.value}" ++ "\n"
+    s := s ++ s!"{tb}value: {item.value} (via {item.valueSource})" ++ "\n"
     s := s ++ s!"{tb}action: <action>" ++ "\n"
 
     return s

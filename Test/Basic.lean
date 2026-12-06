@@ -41,10 +41,13 @@ def basicMatchTests: List TestSeq :=
       | .error _ => false
       | .ok argMatches => testFn argMatches
   [
-    test "Matches long name" (withCli "-n bonanza" (fun aM =>
-    (aM.getMatch? "name").isSome
+    test "Matches long name" (withCli "--name bonanza" (fun aM =>
+    (aM.getMatch? "name").map (·.value) == some ["bonanza"]
       )) $
     test "Matches short name" (withCli "-n bonanza" (fun aM =>
+    (aM.getMatch? "name").map (·.value) == some ["bonanza"]
+      )) $
+    test "Short name can be looked up by its short form" (withCli "-n bonanza" (fun aM =>
     (aM.getMatch? "n").isSome
       ))
   ]

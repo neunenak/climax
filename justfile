@@ -11,3 +11,8 @@ exec *args:
 test:
     lake test
 
+
+# Push to github and personal remote
+push-all-remotes:
+    jj git push --remote=origin
+    jj git push --remote=github

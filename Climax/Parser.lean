@@ -66,24 +66,23 @@ def helpString (parser: ArgParser): String := Id.run do
 
 -- Given a known Argument definition and the remaining tokens after the flag,
 -- return the MatchedItem and the number of following tokens consumed as values.
-private def resolveArg (argDef: Argument) (shortName: Option Char) (rest: List String) :
+private def resolveArg (argDef: Argument) (source: ValueSource) (rest: List String) :
     Except ParseError (MatchedItem × Nat) :=
-  let source := if shortName.isSome then ValueSource.CommandLineShort else ValueSource.CommandLineLong
   if argDef.numArguments == 0 then
-    pure ({ name := argDef.identifier, shortName := shortName, action := argDef.action, valueSource := source }, 0)
+    pure ({ name := argDef.identifier, shortName := argDef.short, action := argDef.action, valueSource := source }, 0)
   else
     let values := rest.take argDef.numArguments
     if values.length < argDef.numArguments then
       .error (.tooFewValues argDef values.length)
     else
-      let item: MatchedItem := { name := argDef.identifier, shortName := shortName, value := values, action := argDef.action, valueSource := source }
+      let item: MatchedItem := { name := argDef.identifier, shortName := argDef.short, value := values, action := argDef.action, valueSource := source }
       pure (item , argDef.numArguments)
 
 private def matchLong (longMap: Std.HashMap String Argument) (token: String) (rest: List String) :
     Except ParseError (MatchedItem × Nat) :=
   match longMap.get? (token.drop 2).toString with
   | none        => .error (.unknownArgument token)
-  | some argDef => resolveArg argDef none rest
+  | some argDef => resolveArg argDef .CommandLineLong rest
 
 private def matchShort (shortMap: Std.HashMap Char Argument) (token: String) (rest: List String) :
     Except ParseError (MatchedItem × Nat) :=
@@ -93,7 +92,7 @@ private def matchShort (shortMap: Std.HashMap Char Argument) (token: String) (re
   else
     match shortMap.get? shortPart.front with
     | none        => .error (.unknownArgument token)
-    | some argDef => resolveArg argDef (some shortPart.front) rest
+    | some argDef => resolveArg argDef .CommandLineShort rest
 
 private def parseLoop
     (longMap: Std.HashMap String Argument)
@@ -134,7 +133,7 @@ def getMatches (parser: ArgParser) (cliArgs: List String): Except ParseError Arg
     if wasSeen argDef.identifier then pure acc
     else match argDef.default with
       | some v =>
-          let item : MatchedItem := { name := argDef.identifier, value := [v], action := argDef.action, valueSource := ValueSource.Default }
+          let item : MatchedItem := { name := argDef.identifier, shortName := argDef.short, value := [v], action := argDef.action, valueSource := ValueSource.Default }
           pure (acc ++ [item])
       | none =>
           if argDef.required then throw (.missingRequired argDef.long)

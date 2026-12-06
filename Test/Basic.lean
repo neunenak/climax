@@ -49,6 +49,9 @@ def basicMatchTests: List TestSeq :=
       )) $
     test "Short name can be looked up by its short form" (withCli "-n bonanza" (fun aM =>
     (aM.getMatch? "n").isSome
+      )) $
+    test "Long match can be looked up by its short name" (withCli "--name bonanza" (fun aM =>
+    (aM.getMatch? "n").map (·.value) == some ["bonanza"]
       ))
   ]
 

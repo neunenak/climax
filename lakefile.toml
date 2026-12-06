@@ -1,6 +1,6 @@
 name = "climax"
 version = "0.1.0"
-defaultTargets = ["climax"]
+defaultTargets = ["Climax", "climax-example"]
 testDriver = "test"
 
 [[require]]
